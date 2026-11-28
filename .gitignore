@@ -30,3 +30,6 @@ obj/
 # --- Python (charts) ---
 __pycache__/
 .venv/
+
+# --- Chat logs (lab 3) ---
+chat-*.log
