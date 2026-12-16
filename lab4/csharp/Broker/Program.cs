@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 using System.Text;
 
 var listener = new HttpListener();
-listener.Prefixes.Add("http://localhost:5050/");
+listener.Prefixes.Add("http://+:5050/");
 listener.Start();
 Console.WriteLine("Broker is waiting");
 
@@ -12,7 +12,7 @@ var lastIds = new Dictionary<string, long>();
 var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
 var queue = new BlockingCollection<Message>(); // race condition safe queue
-var subscribers = new List<(string Topic, HttpListenerResponse Response)>();
+var subscribers = new List<(string Topic, HttpListenerResponse Response, string Client)>();
 
 _ = Task.Run(() =>
 {
@@ -33,12 +33,12 @@ _ = Task.Run(() =>
                 {
                     s.Response.OutputStream.Write(data);
                     s.Response.OutputStream.Flush();
-                    Console.WriteLine(DateTime.Now + " " + m.Topic + " #" + m.Id + " -> delivered");
+                    Console.WriteLine(DateTime.Now + " " + s.Client + " " + m.Topic + " #" + m.Id + " -> delivered");
                 }
                 catch (Exception)
                 {
                     subscribers.Remove(s);
-                    Console.WriteLine(DateTime.Now + " " + m.Topic + " -> subscriber left");
+                    Console.WriteLine(DateTime.Now + " " + s.Client + " "  + m.Topic + " -> subscriber left");
                 }
             }
         }
@@ -51,7 +51,18 @@ var idLock = new object();
 while (true)
 {
     var context = listener.GetContext();
-    _ = Task.Run(() => Handle(context));
+    _ = Task.Run(() =>
+    {
+        try
+        {
+            Handle(context);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(DateTime.Now + " -> Bad Request : " + e.Message);
+            context.Response.Abort();
+        }
+    });
 }
 
 void Handle(HttpListenerContext context)
@@ -66,7 +77,7 @@ void Handle(HttpListenerContext context)
         response.SendChunked = true;
         lock (subscribers)
         {
-            subscribers.Add((parts[2], response));
+            subscribers.Add((parts[2], response, request.RemoteEndPoint.ToString()));
             Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " -> new subscriber");
         }
         return;
