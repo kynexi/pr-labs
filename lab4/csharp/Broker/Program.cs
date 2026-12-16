@@ -67,7 +67,15 @@ while (true)
         }
         continue;
     }
-
+    
+    if (request.HttpMethod == "GET" && parts.Length == 2 && parts[1] == "topics")
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(lastIds, options); 
+        response.OutputStream.Write(bytes);
+        response.StatusCode = 200;
+        response.Close();
+        continue;
+    }
     if (parts.Length != 4 || !(parts[1] == "topics" && parts[3] == "messages"))
     {
         response.StatusCode = 404;
@@ -75,7 +83,6 @@ while (true)
         continue;
     }
     Console.WriteLine("Topic: " + parts[2]);
-
     if (request.HttpMethod == "POST")
     {
         var reader = new StreamReader(request.InputStream);
