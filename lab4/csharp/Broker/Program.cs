@@ -46,9 +46,16 @@ _ = Task.Run(() =>
 
 });
 
+var idLock = new object();
+
 while (true)
 {
     var context = listener.GetContext();
+    _ = Task.Run(() => Handle(context));
+}
+
+void Handle(HttpListenerContext context)
+{
     var request = context.Request;
     var response = context.Response;
     
@@ -62,24 +69,28 @@ while (true)
             subscribers.Add((parts[2], response));
             Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " -> new subscriber");
         }
-        continue;
+        return;
     }
     
     if (request.HttpMethod == "GET" && parts.Length == 2 && parts[1] == "topics")
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(lastIds, options); 
+        byte[] bytes;
+        lock (idLock)
+        {
+            bytes = JsonSerializer.SerializeToUtf8Bytes(lastIds, options); 
+        }
         response.StatusCode = 200;
         response.OutputStream.Write(bytes);
         Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " GET/topics -> 200 OK ");
         response.Close();
-        continue;
+        return;
     }
     if (parts.Length != 4 || !(parts[1] == "topics" && parts[3] == "messages"))
     {
         response.StatusCode = 404;
         Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " -> 404 Wrong Input " + request.Url);
         response.Close();
-        continue;
+        return;
     }
     if (request.HttpMethod == "POST")
     {
@@ -93,17 +104,20 @@ while (true)
                 response.StatusCode = 400;
                 Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " -> 400 JSON is empty. ");
                 response.Close();
-                continue;
+                return;
             }
             response.StatusCode = 202;
-            var last = lastIds.GetValueOrDefault(parts[2]);
-            var id = ++last;
-            var message = new Message(id, parts[2], input.Sender, input.Body, DateTimeOffset.Now);
-            lastIds[parts[2]] = id;
-            Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " #" + id + " -> 202 Accepted");
+            Message message;
+            lock (idLock)
+            {
+                var last = lastIds.GetValueOrDefault(parts[2]);
+                var id = ++last;
+                message = new Message(id, parts[2], input.Sender, input.Body, DateTimeOffset.Now);
+                lastIds[parts[2]] = id;
+                Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " #" + id + " -> 202 Accepted");
             
-            queue.Add(message);
-            
+                queue.Add(message);
+            }
             var bytes = JsonSerializer.SerializeToUtf8Bytes(message, options);
             response.OutputStream.Write(bytes);
         }
@@ -112,7 +126,7 @@ while (true)
             response.StatusCode = 400;
             Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " -> 400 JSON Error : " + e.Message);
             response.Close();
-            continue;
+            return;
         }
     }
     else
