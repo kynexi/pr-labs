@@ -1,6 +1,4 @@
-﻿using System.Text;
-using System.Net;
-using System.Text.Json;
+﻿using System.Text.Json;
 
 var client =  new HttpClient();
 client.Timeout = Timeout.InfiniteTimeSpan;
