@@ -2,6 +2,7 @@
 using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Text;
+using System.IO;
 
 var listener = new HttpListener();
 listener.Prefixes.Add("http://+:5050/");
@@ -13,6 +14,20 @@ var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
 var queue = new BlockingCollection<Message>(); // race condition safe queue
 var subscribers = new List<(string Topic, HttpListenerResponse Response, string Client)>();
+var messages = new List<Message>();
+
+// loading from messages.json
+if (File.Exists("messages.json"))
+{
+    var inputText =  File.ReadAllText("messages.json");
+    var input = JsonSerializer.Deserialize<List<Message>>(inputText, options);
+    foreach (var m in input)
+    {
+        messages.Add(m);
+        lastIds[m.Topic] = m.Id;
+    }
+}
+
 
 _ = Task.Run(() =>
 {
@@ -33,7 +48,7 @@ _ = Task.Run(() =>
                 {
                     s.Response.OutputStream.Write(data);
                     s.Response.OutputStream.Flush();
-                    Console.WriteLine(DateTime.Now + " " + s.Client + " " + m.Topic + " #" + m.Id + " -> delivered");
+                    Console.WriteLine(DateTime.Now + " " + s.Client + " " + m.Topic + " #" + m.Id + " -> delivered to : " + s.Client);
                 }
                 catch (Exception)
                 {
@@ -125,6 +140,8 @@ void Handle(HttpListenerContext context)
                 var id = ++last;
                 message = new Message(id, parts[2], input.Sender, input.Body, DateTimeOffset.Now);
                 lastIds[parts[2]] = id;
+                messages.Add(message);
+                saveToFile();
                 Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " #" + id + " -> 202 Accepted");
             
                 queue.Add(message);
@@ -149,5 +166,11 @@ void Handle(HttpListenerContext context)
     context.Response.Close();
 }
 
+void saveToFile()
+{
+    var bytes = JsonSerializer.Serialize(messages, options);
+    File.WriteAllText("messages.tmp", bytes);
+    File.Move("messages.tmp", "messages.json", true);
+}
 record PublishRequest(string Sender, string Body);
 record Message(long Id, string Topic, string Sender, string Body, DateTimeOffset Time);
