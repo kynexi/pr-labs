@@ -16,7 +16,8 @@ while (true)
     var response = reader.ReadLine();
     if (response == null) break;
     var input = JsonSerializer.Deserialize<Message>(response, options);
-    Console.WriteLine("[" + topic + "] " + input.Sender + ": " + input.Body);
+    Console.WriteLine(DateTime.Now + topic + " -> new message received.");
+    Console.WriteLine("[" + topic + "] " + input.Sender + ": " + input.Body + "\n");
 }
 
 record Message(string Sender, string Body);

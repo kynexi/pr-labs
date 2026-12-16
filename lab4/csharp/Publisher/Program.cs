@@ -16,8 +16,24 @@ while (true)
     var body = Console.ReadLine();
     var message = new publishingMessage(user, body);
     var outMessage = JsonSerializer.SerializeToUtf8Bytes(message, options);
+
+    try
+    {
+        var response = await client.PostAsync(address, new ByteArrayContent(outMessage));
+        if (response.IsSuccessStatusCode)
+        {
+            Console.WriteLine(DateTime.Now + " -> " + response.StatusCode + " message sent.");
+        }
+        else
+        {
+            Console.WriteLine(DateTime.Now + " -> " + response.StatusCode + " message failed.");
+        }
+    }
+    catch
+    {
+        Console.WriteLine("Broker is shut off.");
+    }
     
-    await client.PostAsync(address, new ByteArrayContent(outMessage));
 }
 
 record publishingMessage(string Sender, string Body);
