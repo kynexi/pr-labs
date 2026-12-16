@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using System.Collections.Concurrent;
+using System.Text;
 
 var listener = new HttpListener();
 listener.Prefixes.Add("http://localhost:5050/");
@@ -11,12 +12,36 @@ var lastIds = new Dictionary<string, long>();
 var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
 var queue = new BlockingCollection<Message>(); // race condition safe queue
+var subscribers = new List<(string Topic, HttpListenerResponse Response)>();
 
 _ = Task.Run(() =>
 {
     foreach (var m in queue.GetConsumingEnumerable())
     {
-        Console.WriteLine("Deliviring message " + m.Id);
+        var line = JsonSerializer.Serialize(m, options) + "\n";
+        var data = Encoding.UTF8.GetBytes(line);
+
+        lock (subscribers)
+        {
+            foreach (var s in subscribers.ToList())
+            {
+                if (s.Topic != m.Topic)
+                {
+                    continue;
+                }
+                try
+                {
+                    s.Response.OutputStream.Write(data);
+                    s.Response.OutputStream.Flush();
+                    Console.WriteLine("Delivered message " + m.Id + " to " + m.Topic);
+                }
+                catch (Exception)
+                {
+                    subscribers.Remove(s);
+                    Console.WriteLine("A subscriber left " + s.Topic);
+                }
+            }
+        }
     }
 
 });
@@ -31,6 +56,17 @@ while (true)
     Console.WriteLine("Someone tried a " + context.Request.HttpMethod + " Method");
     Console.WriteLine("someone did a " + context.Request.Url);
     var parts = context.Request.Url!.AbsolutePath.Split('/');
+    
+    if (parts.Length == 4 && parts[1] == "topics" && parts[3] == "stream" && request.HttpMethod == "GET")
+    {
+        response.SendChunked = true;
+        lock (subscribers)
+        {
+            subscribers.Add((parts[2], response));
+            Console.WriteLine("New subscriber for " + parts[2]);
+        }
+        continue;
+    }
 
     if (parts.Length != 4 || !(parts[1] == "topics" && parts[3] == "messages"))
     {
@@ -54,7 +90,8 @@ while (true)
             lastIds[parts[2]] = id;
             Console.WriteLine("#" + lastIds[parts[2]] + " " + input.Sender + " says " + input.Body);
             Console.WriteLine(message);
-            Console.WriteLine("\n");
+            
+            queue.Add(message);
             
             var bytes = JsonSerializer.SerializeToUtf8Bytes(message, options);
             response.OutputStream.Write(bytes);
