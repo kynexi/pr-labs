@@ -2,17 +2,19 @@
 using Grpc.Net.Client;
 using Grpc.Core;
 
-if (args.Length < 3)
+if (args.Length < 4)
 {
-    Console.WriteLine("usage: GrpcPublisher <broker address> <topic> <name>");
+    Console.WriteLine("usage: GrpcPublisher <broker address> <topic> <name> <token>");
     return;
 }
 
 var address = args[0];
+var token = args[3];
 var channel = GrpcChannel.ForAddress(address);
 var client = new Broker.Broker.BrokerClient(channel);
+var headers = new Metadata{ { "Authorization", "Bearer " + token } };
 
-
+// for GET /topics
 //var list = await client.ListTopicsAsync(new ListTopicsRequest());
 //.WriteLine(list.Topics);
 
@@ -28,7 +30,7 @@ while (true)
             Sender = args[2],
             Body = body,
             Topic = args[1]
-        });
+        }, headers);
         Console.WriteLine("sent, id " + reply.Id);
     }
     catch (RpcException e)

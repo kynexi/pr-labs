@@ -5,8 +5,12 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Runtime.InteropServices.ObjectiveC;
 using Google.Protobuf.WellKnownTypes;
+using Google.Protobuf;
 using System.Threading.Channels;
+using System.Text.Json;
 
 var builder =  WebApplication.CreateBuilder(args);
 builder.Services.AddGrpc();
@@ -34,18 +38,65 @@ _ = Task.Run(() =>
         }
     }
 });
+var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+if (File.Exists("tokens.json"))
+{
+    var text = File.ReadAllText("tokens.json");
+    var list = JsonSerializer.Deserialize<List<Entry>>(text, options);
+    foreach (var t in list!)
+    {
+        BrokerService.tokens.Add(t);
+        Console.WriteLine(t.Name);
+    }
+}
+
+// message loading
+if (File.Exists("grpc-messages.json"))
+{
+    var input = File.ReadAllLines("grpc-messages.json");
+    foreach (var m in input)
+    {
+        var msg = JsonParser.Default.Parse<Message>(m);
+        BrokerService.messages.Add(msg);
+        BrokerService.lastIds[msg.Topic] = msg.Id;
+    }
+}
 app.Run();
 
 
 class BrokerService : Broker.Broker.BrokerBase
 {
-    static readonly Dictionary<string, long> lastIds = new();
+    internal static readonly Dictionary<string, long> lastIds = new();
     static readonly object idLock = new();
     internal static readonly BlockingCollection<Message> queue = new();
     internal static readonly List<(string Topic, Channel<Message> Mailbox, string Client)> subscribers = new();
+    internal static readonly List<Message> messages = new();
+    internal static List<Entry> tokens = new();
 
     public override Task<PublishReply> Publish(PublishRequest request, ServerCallContext context)
     {
+        var header = context.RequestHeaders.GetValue("authorization");
+        Entry? found = null;
+        foreach (var t in tokens)
+        {
+            if ("Bearer " + t.Token == header)
+            {
+                found = t;
+            }
+        }
+        
+        if (found == null)
+        {
+            Log(context.Peer, request.Topic + " -> Unauthenticated");
+            throw new RpcException(new Status(StatusCode.Unauthenticated, "unknown or missing token"));
+        }
+
+        if (!found.Topics.Contains(request.Topic))
+        {
+            Log(context.Peer, request.Topic + " -> Forbidden");
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "permission denied" ));
+        }
+        
         if (string.IsNullOrEmpty(request.Topic) ||  string.IsNullOrEmpty(request.Sender) || string.IsNullOrEmpty(request.Body))
         {
             Log(context.Peer, "Publishing error - topic, sender or body was empty/null");
@@ -57,7 +108,10 @@ class BrokerService : Broker.Broker.BrokerBase
             var last = lastIds.GetValueOrDefault(request.Topic);
             id = ++last;
             lastIds[request.Topic] = id;
-            var message = new Message { Id = id, Topic = request.Topic, Body =  request.Body, Sender = request.Sender, Time = Timestamp.FromDateTime(DateTime.UtcNow) };
+            var message = new Message { Id = id, Topic = request.Topic, Body =  request.Body, 
+                Sender = request.Sender, Time = Timestamp.FromDateTime(DateTime.UtcNow) };
+            messages.Add(message);
+            saveToFile(id);
             queue.Add(message);
         }
         
@@ -108,4 +162,18 @@ class BrokerService : Broker.Broker.BrokerBase
     {
         Console.WriteLine(DateTime.Now + " " + client + " " + text);
     }
+    void saveToFile(long id)
+    {
+        List<string> input = new List<string>();
+        foreach (var m in messages)
+        {
+            input.Add(JsonFormatter.Default.Format(m));
+            
+        }
+        File.WriteAllLines("grpc-messages.tmp", input);
+        File.Move("grpc-messages.tmp", "grpc-messages.json", true);
+        Console.WriteLine(DateTime.Now + " -> Message #" + id + " saved successfully. ");
+    }
 }        
+
+record Entry(string Token, string Name, List<string> Topics);
