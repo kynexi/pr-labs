@@ -33,3 +33,10 @@ __pycache__/
 
 # --- Chat logs (lab 3) ---
 chat-*.log
+
+
+grpc-messages.json
+grpc-messages.tmp
+
+messages.json
+messages.tmp
