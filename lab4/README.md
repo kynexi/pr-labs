@@ -109,3 +109,73 @@ The subscribers lock stops a new subscriber being added while writing to subscri
 
 Lastly, the broker notices that a subscriber has left when he gets an error when trying to write to them.
 It removes them and logs that process.
+
+# Part 2: gRPC
+
+The same broker, topics, messages, ids, saving and tokens, but the programs talk gRPC. There is no HTTP API.
+
+```
+lab4/grpc/
+  broker.proto    the contract: Publish, Subscribe, ListTopics and their messages
+  GrpcBroker/     the broker (ASP.NET Core, Grpc.AspNetCore), port 5060
+  GrpcPublisher/  sends every line you type
+  GrpcSubscriber/ shows the messages of one topic as they arrive
+```
+
+C# code for the server and the clients is generated from `broker.proto` when you build (Grpc.Tools, Google.Protobuf).
+
+## Build and run
+
+Needs the .NET SDK 8 or newer. Each program in its own terminal, from the repository root
+(the folder with `tokens.json`), the broker first:
+
+```bash
+dotnet run --project lab4/grpc/GrpcBroker
+dotnet run --project lab4/grpc/GrpcSubscriber -- http://localhost:5060 grades
+dotnet run --project lab4/grpc/GrpcPublisher -- http://localhost:5060 grades ana abc123
+```
+
+The publisher takes the broker's address, the topic, your name and your token. The subscriber takes the
+address and the topic. For two computers, open port 5060 in the firewall (same rule as in Part 1, with
+`-LocalPort 5060`) and use the broker computer's IP address.
+
+## The calls
+
+| Call | Kind | What it does |
+|---|---|---|
+| `Publish` | one request, one answer | queues a message, answers with its id |
+| `Subscribe` | one request, a stream of answers | the messages of a topic, as they arrive, for as long as the stream is open |
+| `ListTopics` | one request, one answer | the topics and how many messages each received |
+
+Errors are gRPC status codes: `InvalidArgument` (topic, sender or body is empty), `Unauthenticated`
+(no token or an unknown one), `PermissionDenied` (the token does not allow this topic).
+
+## Tokens and restarts
+
+The token goes in the metadata `authorization: Bearer <token>`. The broker reads `tokens.json`
+(the same file as in Part 1) at startup. Every accepted message is saved to `grpc-messages.json` (one
+JSON object per line) through `grpc-messages.tmp` and a rename, and loaded again at startup, so the
+ids continue after a restart.
+
+## How it works
+
+`broker.proto` is the contract: it names the calls and the messages, and the C# code for the network part is
+generated from it. gRPC handles reading the requests, the status codes and keeping a stream open. What the
+broker does is the same as in the HTTP version.
+
+**Publish.** The broker checks the token (`Unauthenticated`, `PermissionDenied`), then checks that topic, sender
+and body are not empty (`InvalidArgument`). Then, inside `idLock`, it gives the message its id, saves it to
+disk and puts it in the queue, and answers with the id at once. The lock makes sure that two publishers never
+get the same id and that messages enter the queue in the order of their ids. The fields of the broker are
+`static` because gRPC creates a new `BrokerService` object for every call, and all calls must share the same
+notebook, queue and list.
+
+**Delivery.** One delivery worker takes the messages out of the queue one by one. It does not write to the
+subscribers directly: each subscriber has its own mailbox (a `Channel<Message>`), and the worker drops a copy
+of the message into the mailbox of every subscriber of that topic. A slow subscriber only slows its own mailbox.
+The `subscribers` lock stops a subscriber being added or removed while the worker goes through the list.
+
+**Subscribe.** A gRPC call lasts as long as its method runs, so `Subscribe` does not return. It loops, waiting at
+that subscriber's mailbox, and sends every message that arrives down the open stream. When the subscriber
+disconnects, the cancellation token ends the loop and the `finally` block runs, however the call ended: it removes
+the subscriber from the list and logs it. Without it, the mailbox would stay in the list and keep filling up.

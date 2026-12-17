@@ -15,8 +15,15 @@ var client = new Broker.Broker.BrokerClient(channel);
 var headers = new Metadata{ { "Authorization", "Bearer " + token } };
 
 // for GET /topics
-//var list = await client.ListTopicsAsync(new ListTopicsRequest());
-//.WriteLine(list.Topics);
+try
+{
+    var list = await client.ListTopicsAsync(new ListTopicsRequest());
+    Console.WriteLine(list.Topics);
+}
+catch (RpcException e)
+{
+    Console.WriteLine(e.StatusCode + " -- couldn't get topics;");
+}
 
 while (true)
 {
