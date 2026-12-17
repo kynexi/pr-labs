@@ -21,7 +21,6 @@ _ = Task.Run(() =>
 {
     foreach (var m in BrokerService.queue.GetConsumingEnumerable())
     {
-        Console.WriteLine("Delivering message " + m.Id + " to " + m.Topic);
         lock (BrokerService.subscribers)
         {
             foreach (var s in BrokerService.subscribers)
@@ -29,6 +28,7 @@ _ = Task.Run(() =>
                 if (s.Topic == m.Topic)
                 {
                     s.Mailbox.Writer.TryWrite(m);
+                    BrokerService.Log(s.Client, m.Topic + "#" + m.Id + " -> " + m.Body);
                 }
             }
         }
@@ -36,15 +36,21 @@ _ = Task.Run(() =>
 });
 app.Run();
 
+
 class BrokerService : Broker.Broker.BrokerBase
 {
     static readonly Dictionary<string, long> lastIds = new();
     static readonly object idLock = new();
     internal static readonly BlockingCollection<Message> queue = new();
-    internal static readonly List<(string Topic, Channel<Message> Mailbox)> subscribers = new();
-    
+    internal static readonly List<(string Topic, Channel<Message> Mailbox, string Client)> subscribers = new();
+
     public override Task<PublishReply> Publish(PublishRequest request, ServerCallContext context)
     {
+        if (string.IsNullOrEmpty(request.Topic) ||  string.IsNullOrEmpty(request.Sender) || string.IsNullOrEmpty(request.Body))
+        {
+            Log(context.Peer, "Publishing error - topic, sender or body was empty/null");
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "topic, sender and body are required"));
+        }
         long id;
         lock (idLock)
         {
@@ -55,7 +61,7 @@ class BrokerService : Broker.Broker.BrokerBase
             queue.Add(message);
         }
         
-        Console.WriteLine("Publish : " + request.Sender + " says " + request.Body + " to " + request.Topic);
+        Log(context.Peer, request.Topic + " #" + id + " -> accepted");
         return Task.FromResult(new PublishReply { Id = id });
     }
 
@@ -63,21 +69,20 @@ class BrokerService : Broker.Broker.BrokerBase
         ServerCallContext context)
     {
         var mailbox = Channel.CreateUnbounded<Message>();
-        var guest = (request.Topic, mailbox);
+        var guest = (request.Topic, mailbox, context.Peer);
 
         lock (subscribers)
         {
             subscribers.Add(guest);
         }
-        Console.WriteLine(context.Peer + " subscribed to " + request.Topic);
-
+        Log(context.Peer, " subscribed to " + request.Topic);
+        
         try
         {
             await foreach (var m in mailbox.Reader.ReadAllAsync(context.CancellationToken))
             {
                 await stream.WriteAsync(m);
             }
-
         }
         finally 
         {
@@ -85,7 +90,22 @@ class BrokerService : Broker.Broker.BrokerBase
             {
                 subscribers.Remove(guest);
             }
-            Console.WriteLine(context.Peer + " left " + request.Topic);
+            Log(context.Peer, "left " + request.Topic);
         }
+    }
+    
+    public override Task<ListTopicsReply> ListTopics(ListTopicsRequest request, ServerCallContext context){
+        var reply = new ListTopicsReply();
+        lock (idLock)
+        {
+            Log(context.Peer, "list topics");
+            reply.Topics.Add(lastIds);
+        }
+        return Task.FromResult(reply);
+    }
+    
+    internal static void Log(string client, string text)
+    {
+        Console.WriteLine(DateTime.Now + " " + client + " " + text);
     }
 }        

@@ -2,6 +2,12 @@
 using Grpc.Core;
 using Grpc.Net.Client;
 
+if (args.Length < 2)
+{
+    Console.WriteLine("usage: GrpcSubscriber <broker address> <topic>");
+    return;
+}
+
 var address = args[0];
 var topic = args[1];
 

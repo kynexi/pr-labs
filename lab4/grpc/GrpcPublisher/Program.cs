@@ -1,9 +1,20 @@
 ﻿using Broker;
 using Grpc.Net.Client;
+using Grpc.Core;
+
+if (args.Length < 3)
+{
+    Console.WriteLine("usage: GrpcPublisher <broker address> <topic> <name>");
+    return;
+}
 
 var address = args[0];
 var channel = GrpcChannel.ForAddress(address);
 var client = new Broker.Broker.BrokerClient(channel);
+
+
+//var list = await client.ListTopicsAsync(new ListTopicsRequest());
+//.WriteLine(list.Topics);
 
 while (true)
 {
@@ -20,8 +31,8 @@ while (true)
         });
         Console.WriteLine("sent, id " + reply.Id);
     }
-    catch
+    catch (RpcException e)
     {
-        Console.WriteLine("failed; Broker is off.");
+        Console.WriteLine(e.StatusCode + " -- failed;");
     }
 }
