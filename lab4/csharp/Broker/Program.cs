@@ -128,6 +128,33 @@ void Handle(HttpListenerContext context)
     }
     if (request.HttpMethod == "POST")
     {
+        var header = request.Headers["authorization"];
+        Entry? found = null;
+        foreach (var t in tok)
+        {
+            if ("Bearer " + t.Token == header)
+            {
+                found = t;
+            }
+        }
+            
+        if (found  == null)
+        {
+            response.StatusCode = 401;
+            response.AddHeader("WWW-Authenticate", "Bearer");
+            Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint +  " -> 401 Unauthorized ");
+            response.Close();
+            return;
+        }
+
+        if (!found.Topics.Contains(parts[2]))
+        {
+            response.StatusCode = 403;
+            Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " -> 403 Forbidden");
+            response.Close();
+            return;
+        }
+        
         var reader = new StreamReader(request.InputStream);
         var body = reader.ReadToEnd();
         try
@@ -137,33 +164,6 @@ void Handle(HttpListenerContext context)
             {
                 response.StatusCode = 400;
                 Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " -> 400 JSON is empty. ");
-                response.Close();
-                return;
-            }
-            
-            var header = request.Headers["authorization"];
-            Entry? found = null;
-            foreach (var t in tok)
-            {
-                if ("Bearer " + t.Token == header)
-                {
-                    found = t;
-                }
-            }
-            
-            if (found  == null)
-            {
-                response.StatusCode = 401;
-                response.AddHeader("WWW-Authenticate", "Bearer");
-                Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint +  " -> 401 Unauthorized ");
-                response.Close();
-                return;
-            }
-
-            if (!found.Topics.Contains(parts[2]))
-            {
-                response.StatusCode = 403;
-                Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " -> 403 Forbidden");
                 response.Close();
                 return;
             }
