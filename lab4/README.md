@@ -28,10 +28,10 @@ Each program in its own terminal, from `lab4/csharp`, the broker first:
 ```bash
 dotnet run --project Broker
 dotnet run --project Subscriber -- http://localhost:5050 grades
-dotnet run --project Publisher -- http://localhost:5050 grades ana
+dotnet run --project Publisher -- http://localhost:5050 grades ana abc123
 ```
 
-After `--` come the broker's address, the topic and (publisher only) your name.
+After `--` come the broker's address and the topic; the publisher also takes your name and your token.
 Any number of publishers and subscribers can run at the same time.
 
 The broker listens on every address of the computer, so on Windows it needs a one-time permission.
@@ -40,6 +40,21 @@ In PowerShell **as administrator**:
 ```powershell
 netsh http add urlacl url=http://+:5050/ user=Everyone
 ```
+
+## Tokens
+
+Only publishing needs a token, sent as `Authorization: Bearer <token>`. The broker reads them at startup
+from `tokens.json`, each with the publisher's name and the topics it may publish to:
+
+```json
+[
+  { "token": "abc123", "name": "ana", "topics": ["grades", "news"] },
+  { "token": "xyz789", "name": "ion", "topics": ["news"] }
+]
+```
+
+These are practice values. The broker looks for `tokens.json` and keeps `messages.json` in the folder
+you start it from (`lab4/csharp`). Without `tokens.json` every publish is refused.
 
 ## Two computers
 
@@ -52,8 +67,8 @@ netsh http add urlacl url=http://+:5050/ user=Everyone
 2. Find that computer's IPv4 address with `ipconfig`.
 3. On the other computer, use it instead of `localhost`, for example `http://192.168.1.20:5050`.
 
-Both computers must be on the same network, marked as Private. There are no tokens yet, so anyone on
-that network can publish. Remove the rule afterwards:
+Both computers must be on the same network, marked as Private. Anyone on
+that network can subscribe, and tokens travel unencrypted (plain HTTP). Remove the rule afterwards:
 
 ```powershell
 Remove-NetFirewallRule -DisplayName "Lab4 broker"
@@ -68,9 +83,14 @@ Remove-NetFirewallRule -DisplayName "Lab4 broker"
 | `GET /topics` | the topics and how many messages each received, like `{"grades":3}` | `200 OK` |
 
 Errors: `400` (body is not JSON, or `sender` or `body` is missing), `404` (unknown path),
-`405` (wrong method on the `messages` path).
+`405` (wrong method on the `messages` path), `401` with `WWW-Authenticate: Bearer` (no token or an
+unknown one), `403` (the token does not allow this topic).
 
-Messages are kept in memory only: restarting the broker starts the ids again from 1.
+## Restarts
+
+Every accepted message is saved to `messages.json` before the broker answers. The broker writes
+`messages.tmp` first and then renames it over the old file, so being killed during a write never leaves a
+half-written file. At startup it loads the messages, and the ids continue where they stopped.
 
 ## How it works
 
