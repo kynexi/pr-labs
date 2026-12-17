@@ -23,12 +23,12 @@ dotnet build Subscriber
 
 ## Run
 
-Each program in its own terminal, from `lab4/csharp`, the broker first:
+Each program in its own terminal, from the repository root (the folder with `tokens.json`), the broker first:
 
 ```bash
-dotnet run --project Broker
-dotnet run --project Subscriber -- http://localhost:5050 grades
-dotnet run --project Publisher -- http://localhost:5050 grades ana abc123
+dotnet run --project lab4/csharp/Broker
+dotnet run --project lab4/csharp/Subscriber -- http://localhost:5050 grades
+dotnet run --project lab4/csharp/Publisher -- http://localhost:5050 grades ana abc123
 ```
 
 After `--` come the broker's address and the topic; the publisher also takes your name and your token.
@@ -54,7 +54,7 @@ from `tokens.json`, each with the publisher's name and the topics it may publish
 ```
 
 These are practice values. The broker looks for `tokens.json` and keeps `messages.json` in the folder
-you start it from (`lab4/csharp`). Without `tokens.json` every publish is refused.
+you start it from (the repository root). Without `tokens.json` every publish is refused.
 
 ## Two computers
 
