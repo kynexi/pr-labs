@@ -28,6 +28,14 @@ if (File.Exists("messages.json"))
     }
 }
 
+// no strangers
+var tok = new List<Entry>();
+if (File.Exists("tokens.json"))
+{
+    var inputText =  File.ReadAllText("tokens.json");
+    tok = JsonSerializer.Deserialize<List<Entry>>(inputText, options);
+}
+
 
 _ = Task.Run(() =>
 {
@@ -132,6 +140,34 @@ void Handle(HttpListenerContext context)
                 response.Close();
                 return;
             }
+            
+            var header = request.Headers["authorization"];
+            Entry? found = null;
+            foreach (var t in tok)
+            {
+                if ("Bearer " + t.Token == header)
+                {
+                    found = t;
+                }
+            }
+            
+            if (found  == null)
+            {
+                response.StatusCode = 401;
+                response.AddHeader("WWW-Authenticate", "Bearer");
+                Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint +  " -> 401 Unauthorized ");
+                response.Close();
+                return;
+            }
+
+            if (!found.Topics.Contains(parts[2]))
+            {
+                response.StatusCode = 403;
+                Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " -> 403 Forbidden");
+                response.Close();
+                return;
+            }
+
             response.StatusCode = 202;
             Message message;
             lock (idLock)
@@ -141,7 +177,7 @@ void Handle(HttpListenerContext context)
                 message = new Message(id, parts[2], input.Sender, input.Body, DateTimeOffset.Now);
                 lastIds[parts[2]] = id;
                 messages.Add(message);
-                saveToFile();
+                saveToFile(id);
                 Console.WriteLine(DateTime.Now + " " + request.RemoteEndPoint + " " + parts[2] + " #" + id + " -> 202 Accepted");
             
                 queue.Add(message);
@@ -166,11 +202,13 @@ void Handle(HttpListenerContext context)
     context.Response.Close();
 }
 
-void saveToFile()
+void saveToFile(long id)
 {
     var bytes = JsonSerializer.Serialize(messages, options);
     File.WriteAllText("messages.tmp", bytes);
     File.Move("messages.tmp", "messages.json", true);
+    Console.WriteLine(DateTime.Now + " -> Message #" + id + " saved successfully. ");
 }
 record PublishRequest(string Sender, string Body);
 record Message(long Id, string Topic, string Sender, string Body, DateTimeOffset Time);
+record Entry(string Token, string Name, List<string> Topics);

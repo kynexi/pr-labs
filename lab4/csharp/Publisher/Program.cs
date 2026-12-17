@@ -6,6 +6,9 @@ client.Timeout = Timeout.InfiniteTimeSpan;
 var address = args[0];
 var topic = args[1];
 var user = args[2]; 
+var token = args[3];
+
+client.DefaultRequestHeaders.Add("Authorization", "Bearer " + token);
 address = address + "/topics/" + topic + "/messages";
 
 var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);

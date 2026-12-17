@@ -16,6 +16,9 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lab3", "lab3\csharp\Lab3.csproj", "{BC7BED77-1797-45AD-9965-5E89E65E187F}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "lab4", "lab4", "{A27D918D-BA35-9B07-9085-4B619D49ED1B}"
+	ProjectSection(SolutionItems) = preProject
+		lab4\tokens.json = lab4\tokens.json
+	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "csharp", "csharp", "{D74F386C-15FE-8EF4-7B0B-588E66809E1C}"
 EndProject
